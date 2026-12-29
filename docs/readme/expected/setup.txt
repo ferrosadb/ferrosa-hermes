@@ -1,0 +1,12 @@
+Detected Hermes layout: host (plugin dir: /home/you/.hermes/hermes-agent/plugins/memory/ferrosa)
+=== Installing ferrosa memory provider plugin ===
+...
+✓ Set memory.provider = ferrosa in /home/you/.hermes/config.yaml
+...
+[OK] Plugin installed (provider: ferrosa)
+
+=== Verifying ferrosa-memory MCP connectivity ===
+[OK] ferrosa-memory is reachable
+
+=== Setup complete ===
+...

@@ -1,138 +1,168 @@
-# ferrosa-hermes
+# Ferrosa Memory for Hermes Agent
 
-**Ferrosa Memory integration for [Hermes Agent](https://hermes-agent.nousresearch.com)** — memory provider plugin, session hooks, and one-shot installer.
+This plugin gives [Hermes Agent](https://hermes-agent.nousresearch.com) a
+memory that lasts. Hermes sends every message to Ferrosa Memory, and before it
+answers, it gets the stored facts that fit your question. The facts are in your
+own database, and other agents that use the same Ferrosa Memory see them too.
 
-This repo makes [ferrosa-memory](https://github.com/ferrosadb/ferrosa-memory) available as a first-class memory provider in Hermes, alongside built-in providers like Honcho, Mem0, and Supermemory.
+The built-in memory of Hermes, `MEMORY.md` and `USER.md`, keeps working.
 
-## What's Included
+## What you need
 
-| Component | Description |
-|-----------|-------------|
-| `plugin/` | Hermes `MemoryProvider` plugin — bridges ferrosa-memory's MCP server to Hermes' memory lifecycle (prefetch, turn sync, consolidation) |
-| `hooks/` | Session hook installer — creates session-start, recall, and turn-ingest hooks for Hermes, Claude Code, Codex, and Pi |
-| `setup.sh` | One-shot installer — copies the plugin into Hermes, activates it, installs hooks, and verifies MCP connectivity |
+- macOS on Apple silicon, or Linux.
+- [Hermes Agent](https://hermes-agent.nousresearch.com/docs), installed for
+  your user. The `hermes` command must work in your terminal.
+- [Ferrosa Memory](https://github.com/ferrosadb/ferrosa-memory) with its HTTP
+  server running on this machine. The page
+  [Memory over HTTP](https://www.ferrosa.ai/productdocs/memory/http-and-tenants.html)
+  shows how to start it. The commands below use the address, the user name `me`
+  and the password file from that page.
+- `git`, `curl` and Python 3.
 
-## Quick Start
+## Install
 
-### Prerequisites
+Get this repository.
 
-1. **Hermes Agent** installed — `curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash`
-2. **ferrosa-memory** running — either via [setup-memory.sh](https://ferrosadb.com/setup-memory.sh) or [from source](https://github.com/ferrosadb/ferrosa-memory)
-
-### Install
-
+<!-- step: readme#clone -->
 ```bash
 git clone https://github.com/ferrosadb/ferrosa-hermes.git
 cd ferrosa-hermes
-./setup.sh
 ```
 
-Or with options:
+Tell the setup script where your memory is. The address holds your password, so
+read it from the file and do not type it.
 
+<!-- step: readme#url -->
 ```bash
-./setup.sh --mcp-url http://user:pass@127.0.0.1:18765/mcp --harness hermes
+export FERROSA_MEMORY_URL="http://me:$(cat ~/.ferrosa-memory/config/my-password)@127.0.0.1:8765/mcp"
 ```
 
-### Verify
+Install the plugin and turn it on.
 
+<!-- step: readme#setup -->
+```bash
+./setup.sh --no-hooks
+```
+
+You should see:
+
+<!-- output: readme#setup.txt -->
+```text
+Detected Hermes layout: host (plugin dir: /home/you/.hermes/hermes-agent/plugins/memory/ferrosa)
+=== Installing ferrosa memory provider plugin ===
+...
+✓ Set memory.provider = ferrosa in /home/you/.hermes/config.yaml
+...
+[OK] Plugin installed (provider: ferrosa)
+
+=== Verifying ferrosa-memory MCP connectivity ===
+[OK] ferrosa-memory is reachable
+
+=== Setup complete ===
+...
+```
+
+The script copies the plugin into Hermes, selects it as the memory provider, and
+saves the address in `~/.hermes/plugins/ferrosa/config.json`. Only you can read
+that file. You can run the script again after an update of Hermes or of this
+repository.
+
+Check it.
+
+<!-- step: readme#status -->
 ```bash
 hermes memory status
-# Expected: Provider: ferrosa, Plugin: installed ✓, Status: available ✓
 ```
 
-Start a new Hermes session (`/reset` or restart) and the ferrosa memory provider will be active.
+You should see, among other lines:
 
-## How It Works
+<!-- output: readme#status.txt -->
+```text
+...
+  Provider:  ferrosa
 
-When ferrosa is set as the memory provider (`memory.provider: ferrosa` in config.yaml), Hermes automatically:
-
-- **Prefetches** relevant memories before each turn via ferrosa-memory's semantic search
-- **Syncs** conversation turns to ferrosa-memory as durable entities with temporal edges
-- **Consolidates** on session end — ferrosa-memory discovers cross-session connections
-- **Mirrors** built-in memory writes (MEMORY.md / USER.md) to the ferrosa-memory graph
-- **Injects** memory status into the system prompt
-
-The built-in memory (MEMORY.md / USER.md) continues to work alongside it — the ferrosa provider is additive.
-
-## Memory Provider Architecture
-
-The plugin (`plugin/__init__.py`) implements the Hermes `MemoryProvider` ABC by talking to ferrosa-memory's HTTP JSON-RPC MCP endpoint — no SDK needed, just raw `urllib`.
-
-| ABC method | ferrosa-memory tool | Purpose |
-|-----------|---------------------|---------|
-| `prefetch(query)` | `search` | Semantic recall before each turn |
-| `sync_turn(user, assistant)` | `ingest` / `ctx_ingest` | Persist conversation turns |
-| `on_pre_compress(messages)` | `ctx_ingest` | Flush context before compression |
-| `on_session_end(messages)` | `consolidate` | Cross-session consolidation |
-| `on_memory_write(...)` | `ingest` | Mirror built-in memory writes |
-| `system_prompt_block()` | `stats` | Show memory status in system prompt |
-
-### Config Resolution
-
-The plugin resolves its MCP endpoint URL in this order:
-
-1. `FERROSA_MEMORY_URL` env var (highest priority)
-2. `$HERMES_HOME/plugins/ferrosa/config.json`
-3. `mcp_servers.ferrosa-memory.url` in Hermes config.yaml
-4. Fallback: `http://ferrosa_user:ferrosa_user@127.0.0.1:18765/mcp`
-
-## Session Hooks
-
-The hooks installer (`hooks/install-agent-hooks.py`) creates wrapper scripts under `~/.config/ferrosa-memory/hooks/` and patches harness config files:
-
-| Harness | Config file patched | Hooks installed |
-|---------|---------------------|-----------------|
-| Hermes | `~/.hermes/config.yaml` | session-start, recall (pre_llm_call), ingest-turn (on_session_end) |
-| Claude Code | `~/.claude/settings.json` | SessionStart, UserPromptSubmit, Stop, SubagentStop, PreCompact |
-| Codex | `~/.codex/hooks.json` | SessionStart, UserPromptSubmit, Stop, SubagentStop, PreCompact |
-| Pi | `~/.pi/agent/extensions/ferrosa-memory.ts` | before_agent_start, agent_end |
-
-The session-memory loop:
-
-1. **Session-start** → establishes the active ferrosa-memory session
-2. **Pre-turn recall** → injects relevant memories for the current working directory
-3. **Turn-end capture** → stores the trajectory and surrounding context
-4. **Search/rerank** → uses cwd/workspace metadata to prefer knowledge from the same repo
-
-## Configuration
-
-```yaml
-# ~/.hermes/config.yaml
-memory:
-  provider: ferrosa
-mcp_servers:
-  ferrosa-memory:
-    url: http://ferrosa_user:ferrosa_user@127.0.0.1:18765/mcp
-    ssl_verify: false
-    supports_parallel_tool_calls: true
+  Plugin:    installed ✓
+  Status:    available ✓
+...
 ```
 
-### Environment Variables
+`available` means that Hermes reached the memory server and logged in.
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `FERROSA_MEMORY_URL` | MCP endpoint URL (overrides config) | — |
-| `FERROSA_MEMORY_TENANT_ID` | Tenant ID for multi-tenant deployments | — |
-| `FERROSA_MEMORY_VERIFY_TLS` | Set `false` to skip TLS verification | `true` |
+## Use it
+
+Start a new Hermes session and talk to it as usual. To see the memory at work,
+tell Hermes something in one session and ask about it in the next. This command
+needs a model that you have set up in Hermes.
+
+Needs a model account:
+
+<!-- step: readme#chat role=not-run title="Needs a model account" reason="calls a language model that needs an account" -->
+```bash
+hermes chat --oneshot -q "Remember that we release on Tuesdays."
+```
+
+What happens on its own:
+
+| When | What the plugin does |
+| --- | --- |
+| before each answer | searches the memory with your message and adds the best five results |
+| after each answer | stores your message and the answer, up to 800 characters each |
+| when Hermes saves something to its own memory | stores a copy |
+| when the session ends | asks Ferrosa Memory to connect related facts |
+
+If the memory server is down, Hermes keeps working without these facts. It does
+not show an error in the chat. `hermes memory status` tells you.
+
+## Settings
+
+| Setting | Meaning |
+| --- | --- |
+| `FERROSA_MEMORY_URL` | Address of the memory server, with user name and password. It wins over the saved address. |
+| `FERROSA_MEMORY_SKILL_LIST_LIMIT` | Most skills to list from the memory. The default is 200. |
+
+Set `FERROSA_MEMORY_URL` when you run `setup.sh`. The built-in address uses port
+18765 and a user that a new Ferrosa Memory does not have.
+
+If your password contains `@`, `:`, `/` or `%`, write those characters in
+percent-encoding, for example `%40` for `@`.
+
+> **Keep the connection on this machine.** With an `https://` address, the
+> plugin does not check the certificate of the server. Do not use it across a
+> network that you do not trust.
+
+## Session hooks
+
+Hermes does not need session hooks: the plugin does the same work. That is why
+the command above uses `--no-hooks`. To connect Claude Code or Codex to the same
+memory, use `fmem harness setup` from Ferrosa Memory.
+
+## Troubleshooting
+
+- **`ERROR: Hermes Agent not found.`** Install Hermes first. If it is not in
+  `~/.hermes`, set `HERMES_HOME` to its folder.
+- **`[WARN] ferrosa-memory health check failed`** The memory server is not
+  running, or the address is wrong.
+- **`Status: not available`** The server answers but refuses the login, or it
+  does not answer. Set `FERROSA_MEMORY_URL` again and repeat the setup.
+- **`ERROR: the session hooks need ...`** You left out `--no-hooks`.
+
+## Remove it
+
+This keeps everything that is stored in Ferrosa Memory.
+
+<!-- step: readme#off -->
+```bash
+hermes memory off
+rm -r ~/.hermes/hermes-agent/plugins/memory/ferrosa ~/.hermes/plugins/ferrosa
+```
 
 ## Development
 
-```bash
-# Run the plugin's tests against a live ferrosa-memory instance
-cd ~/.hermes/hermes-agent
-scripts/run_tests.sh tests/plugins/memory/test_ferrosa_provider.py -q
-
-# Verify the provider is active
-hermes memory status
-```
+`plugin/` holds the provider and `setup.sh` installs it. The commands in this
+file come from `docs/readme/steps.sh`, and CI runs them against a real Hermes
+and a real memory server. [scripts/docs/README.md](scripts/docs/README.md)
+explains how to change them.
 
 ## License
 
-MIT
-
-## Related
-
-- [ferrosa-memory](https://github.com/ferrosadb/ferrosa-memory) — the MCP server this plugin connects to
-- [ferrosa](https://github.com/ferrosadb/ferrosa) — the database engine backing ferrosa-memory
-- [Hermes Agent](https://hermes-agent.nousresearch.com) — the agent framework this plugin extends
-- [Memory Provider Plugins docs](https://hermes-agent.nousresearch.com/docs/user-guide/features/memory-providers)
+MIT. See [LICENSE](LICENSE).

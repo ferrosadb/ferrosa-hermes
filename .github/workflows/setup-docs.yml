@@ -1,0 +1,68 @@
+name: Setup docs
+
+# Runs the commands of README.md against a real Hermes Agent and a real Ferrosa
+# Memory. The weekly run notices when a new release of either breaks them.
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '20 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: setup-docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs-check:
+    name: Docs check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the documentation checker
+        run: python3 scripts/docs/test_doc_blocks.py
+      - name: Check that the checker is the shared one, unchanged
+        working-directory: scripts/docs
+        run: sha256sum --check --strict doc_blocks.sha256
+      - name: Check that every block is run and nothing is typed by hand
+        run: python3 scripts/docs/doc_blocks.py check docs/readme --readme README.md --readme plugin/README.md
+
+  setup-docs:
+    name: Setup docs (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Give this user a systemd session, as a login does
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+      - name: Install Ferrosa Database
+        run: |
+          curl -fsSL https://www.ferrosa.ai/install.sh | bash -s -- --service --no-password
+          curl -fsS --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:9090/readyz
+      - name: Install Ferrosa Memory
+        run: curl -fsSL https://raw.githubusercontent.com/ferrosadb/ferrosa-memory/main/scripts/install.sh | bash
+      - name: Start Ferrosa Memory over HTTP
+        run: .github/scripts/start-memory-http.sh
+      - name: Install Hermes Agent
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh |
+            bash -s -- --non-interactive --skip-browser --skip-computer-use --no-gateway-service
+      - name: Run the README as a reader does
+        # The prelude makes `git clone` of this repository take this checkout, and
+        # puts `hermes` on the PATH, where the new terminal of a reader has it.
+        run: |
+          {
+            echo "PATH=$HOME/.local/bin:$PATH"
+            echo "GIT_CONFIG_COUNT=1"
+            echo "GIT_CONFIG_KEY_0=url.file://$GITHUB_WORKSPACE.insteadOf"
+            echo "GIT_CONFIG_VALUE_0=https://github.com/ferrosadb/ferrosa-hermes.git"
+          } > "$RUNNER_TEMP/prelude"
+          python3 scripts/docs/doc_blocks.py run docs/readme --readme README.md \
+            --platform linux --job setup-docs --real-home --prelude "$RUNNER_TEMP/prelude"

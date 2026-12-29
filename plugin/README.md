@@ -1,59 +1,40 @@
-# Ferrosa Memory Provider Plugin
+# Ferrosa Memory provider for Hermes Agent
 
-Hermes MemoryProvider plugin that connects to a running ferrosa-memory MCP server.
+This folder is the plugin that `setup.sh` copies into Hermes. The
+[README of this repository](https://github.com/ferrosadb/ferrosa-hermes#readme)
+shows how to install and use it.
 
-## Overview
+## How it works
 
-This plugin provides persistent memory for Hermes Agent backed by ferrosa-memory,
-a semantic knowledge graph with:
+The plugin is a Hermes `MemoryProvider`. It calls the HTTP endpoint of Ferrosa
+Memory and needs no other package.
 
-- **Entity-based memory** — facts, decisions, preferences stored as typed entities
-- **Temporal facts** — auto-superseded history tracking entity states over time
-- **Skill catalog** — global reusable methodologies (TDD, debugging, refactoring, etc.)
-- **Intention system** — deferred actions triggered by context (prospective memory)
-- **Consolidation** — automatic dream/consolidation that discovers hidden connections
+| Hermes calls | The plugin calls | Purpose |
+| --- | --- | --- |
+| `prefetch` | `hybrid_search` | find stored facts for the message |
+| `sync_turn` | `smart_ingest` | store the message and the answer |
+| `on_memory_write` | `smart_ingest` | copy what Hermes saves in its own memory |
+| `on_session_end` | `run_consolidation` | connect related facts |
+| `system_prompt_block` | `get_stats` | tell the model how much is stored |
 
-## Architecture
+It sends the Hermes session id with each call. A search covers the current
+session and everything that all sessions share.
 
-The plugin:
+The plugin adds no tools to Hermes. On Hermes versions with skill providers, it
+also lists the skills that are stored in Ferrosa Memory.
 
-1. Reads its MCP endpoint URL from `FERROSA_MEMORY_URL` env var or saved config
-2. Provides `prefetch()` via `hybrid_search` for semantic recall before each turn
-3. Mirrors `sync_turn()` and `on_memory_write()` via `smart_ingest`
-4. Runs `run_consolidation` on `on_session_end`
+## Address of the server
 
-It does NOT re-expose fmem tools — those are already available directly as MCP tools
-under the `fmem_` prefixes (e.g. `fmem_smart_ingest`, `fmem_hybrid_search`).
+The plugin uses the first of these that is set:
 
-### Session ids
+1. `FERROSA_MEMORY_URL`
+2. `url` in `~/.hermes/plugins/ferrosa/config.json`, which `setup.sh` writes
+3. `http://ferrosa_user:ferrosa_user@127.0.0.1:18765/mcp`
 
-Hermes' native session id is passed through on every ferrosa-memory call
-(`prefetch`, `sync_turn`, `on_memory_write`, `on_session_end`). ferrosa-memory
-maps non-UUID ids to a stable derived UUID server-side (see
-[ferrosa-memory#138](https://github.com/ferrosadb/ferrosa-memory/pull/138));
-requires a ferrosa-memory build that includes that change (merged to `main`
-2026-06-29).
-Recall (`prefetch`) uses `scope="both"`, spanning the current session and
-tenant-global consolidated memory.
-
-## Configuration
-
-```bash
-hermes config set memory.provider ferrosa
-hermes config set plugins.ferrosa.url "http://ferrosa_user:ferrosa_user@127.0.0.1:18765/mcp"
-```
-
-Or via the `hermes memory setup` wizard.
-
-### Environment Variables
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `FERROSA_MEMORY_URL` | Full MCP HTTP endpoint with credentials | `http://ferrosa_user:ferrosa_user@127.0.0.1:18765/mcp` |
-| `FERROSA_MEMORY_TENANT_ID` | Tenant override for multi-tenant deployments | (auto-detected) |
+The third is a development address. A new Ferrosa Memory listens on port 8765
+and has no such user, so always set the address.
 
 ## Files
 
-- `__init__.py` — `MemoryProvider` implementation
-- `plugin.yaml` — plugin metadata
-- `README.md` — this file
+- `__init__.py`: the provider
+- `plugin.yaml`: name and version for Hermes
