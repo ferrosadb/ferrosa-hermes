@@ -67,9 +67,9 @@ saves the address in `~/.hermes/plugins/ferrosa/config.json`. Only you can read
 that file. You can run the script again after an update of Hermes or of this
 repository.
 
-Check it.
+Open a new terminal and check it there. The plugin now uses the saved address.
 
-<!-- step: readme#status -->
+<!-- step: readme#status terminal=second -->
 ```bash
 hermes memory status
 ```
@@ -110,8 +110,10 @@ What happens on its own:
 | when Hermes saves something to its own memory | stores a copy |
 | when the session ends | asks Ferrosa Memory to connect related facts |
 
-If the memory server is down, Hermes keeps working without these facts. It does
-not show an error in the chat. `hermes memory status` tells you.
+If the memory server does not answer when a session starts, Hermes shows a
+warning and works without it until the next session. If the server stops later,
+the chat goes on without these facts and shows no error. `hermes memory status`
+tells you.
 
 ## Settings
 
