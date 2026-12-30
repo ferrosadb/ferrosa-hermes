@@ -25,13 +25,28 @@ DRY_RUN=false
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --mcp-url)   MCP_URL="$2"; shift 2 ;;
-    --harness)   HARNESS="$2"; shift 2 ;;
-    --no-hooks)  SKIP_HOOKS=true; shift ;;
-    --no-plugin) SKIP_PLUGIN=true; shift ;;
-    --dry-run)   DRY_RUN=true; shift ;;
-    -h|--help)
-      cat <<EOF
+    --mcp-url)
+      MCP_URL="$2"
+      shift 2
+      ;;
+    --harness)
+      HARNESS="$2"
+      shift 2
+      ;;
+    --no-hooks)
+      SKIP_HOOKS=true
+      shift
+      ;;
+    --no-plugin)
+      SKIP_PLUGIN=true
+      shift
+      ;;
+    --dry-run)
+      DRY_RUN=true
+      shift
+      ;;
+    -h | --help)
+      cat << EOF
 ferrosa-hermes setup
   --mcp-url <url>     ferrosa-memory MCP endpoint (default: \$FERROSA_MEMORY_URL, else port 18765)
   --harness <name>    which harness hooks: auto|all|codex|claude|hermes|pi|generic
@@ -39,8 +54,12 @@ ferrosa-hermes setup
   --no-plugin         skip plugin installation
   --dry-run           print actions without executing
 EOF
-      exit 0 ;;
-    *) echo "Unknown arg: $1"; exit 1 ;;
+      exit 0
+      ;;
+    *)
+      echo "Unknown arg: $1"
+      exit 1
+      ;;
   esac
 done
 
@@ -49,7 +68,10 @@ SHOWN_URL="$(printf '%s' "$MCP_URL" | sed 's|//[^/@]*@|//USER:PASSWORD@|')"
 
 run() {
   local shown="${*//"$MCP_URL"/$SHOWN_URL}"
-  if $DRY_RUN; then echo "[DRY-RUN] $shown"; else echo "[RUN] $shown"; "$@"; fi
+  if $DRY_RUN; then echo "[DRY-RUN] $shown"; else
+    echo "[RUN] $shown"
+    "$@"
+  fi
 }
 
 HOOK_HELPER="$SCRIPT_DIR/scripts/hooks/ferrosa-memory-turn-hook.py"
@@ -71,7 +93,7 @@ fi
 if [ -d "$HERMES_HOME/hermes-agent" ]; then
   HERMES_LAYOUT="host"
   PLUGIN_DIR="$HERMES_HOME/hermes-agent/plugins/memory/ferrosa"
-elif command -v hermes >/dev/null 2>&1; then
+elif command -v hermes > /dev/null 2>&1; then
   HERMES_LAYOUT="container"
   PLUGIN_DIR="$HERMES_HOME/plugins/ferrosa"
 else
@@ -134,7 +156,7 @@ fi
 # ------------------------------------------------------------------
 echo ""
 echo "=== Verifying ferrosa-memory MCP connectivity ==="
-if curl -sf -o /dev/null "$(echo "$MCP_URL" | sed 's|/mcp$|/health|')" 2>/dev/null; then
+if curl -sf -o /dev/null "$(echo "$MCP_URL" | sed 's|/mcp$|/health|')" 2> /dev/null; then
   echo "[OK] ferrosa-memory is reachable"
 else
   echo "[WARN] ferrosa-memory health check failed at $SHOWN_URL"
