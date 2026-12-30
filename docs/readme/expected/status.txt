@@ -1,0 +1,6 @@
+...
+  Provider:  ferrosa
+
+  Plugin:    installed ✓
+  Status:    available ✓
+...

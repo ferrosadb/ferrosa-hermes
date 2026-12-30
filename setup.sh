@@ -7,8 +7,11 @@
 #   - ferrosa-memory MCP server running (https://github.com/ferrosadb/ferrosa-memory)
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/ferrosadb/ferrosa-hermes/main/setup.sh | bash
-#   ./setup.sh --mcp-url http://user:pass@127.0.0.1:18765/mcp --harness auto
+#   Run it from a clone of this repository: it copies files that lie next to it.
+#   FERROSA_MEMORY_URL=http://user:pass@127.0.0.1:8765/mcp ./setup.sh --no-hooks
+#
+# The session hooks also need scripts/hooks/ferrosa-memory-turn-hook.py, which
+# is part of ferrosa-memory and not of this repository.
 #
 set -euo pipefail
 
@@ -22,28 +25,62 @@ DRY_RUN=false
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --mcp-url)   MCP_URL="$2"; shift 2 ;;
-    --harness)   HARNESS="$2"; shift 2 ;;
-    --no-hooks)  SKIP_HOOKS=true; shift ;;
-    --no-plugin) SKIP_PLUGIN=true; shift ;;
-    --dry-run)   DRY_RUN=true; shift ;;
-    -h|--help)
-      cat <<EOF
+    --mcp-url)
+      MCP_URL="$2"
+      shift 2
+      ;;
+    --harness)
+      HARNESS="$2"
+      shift 2
+      ;;
+    --no-hooks)
+      SKIP_HOOKS=true
+      shift
+      ;;
+    --no-plugin)
+      SKIP_PLUGIN=true
+      shift
+      ;;
+    --dry-run)
+      DRY_RUN=true
+      shift
+      ;;
+    -h | --help)
+      cat << EOF
 ferrosa-hermes setup
-  --mcp-url <url>     ferrosa-memory MCP endpoint (default $MCP_URL)
+  --mcp-url <url>     ferrosa-memory MCP endpoint (default: \$FERROSA_MEMORY_URL, else port 18765)
   --harness <name>    which harness hooks: auto|all|codex|claude|hermes|pi|generic
   --no-hooks          skip hook installation
   --no-plugin         skip plugin installation
   --dry-run           print actions without executing
 EOF
-      exit 0 ;;
-    *) echo "Unknown arg: $1"; exit 1 ;;
+      exit 0
+      ;;
+    *)
+      echo "Unknown arg: $1"
+      exit 1
+      ;;
   esac
 done
 
+# The URL holds a password, so it is never printed.
+SHOWN_URL="$(printf '%s' "$MCP_URL" | sed 's|//[^/@]*@|//USER:PASSWORD@|')"
+
 run() {
-  if $DRY_RUN; then echo "[DRY-RUN] $*"; else echo "[RUN] $*"; "$@"; fi
+  local shown="${*//"$MCP_URL"/$SHOWN_URL}"
+  if $DRY_RUN; then echo "[DRY-RUN] $shown"; else
+    echo "[RUN] $shown"
+    "$@"
+  fi
 }
+
+HOOK_HELPER="$SCRIPT_DIR/scripts/hooks/ferrosa-memory-turn-hook.py"
+if ! $SKIP_HOOKS && [ ! -f "$HOOK_HELPER" ]; then
+  echo "ERROR: the session hooks need $HOOK_HELPER"
+  echo "  It is part of ferrosa-memory. Copy it there, or run setup.sh --no-hooks."
+  echo "  Nothing was changed."
+  exit 1
+fi
 
 # ------------------------------------------------------------------
 # 1. Verify Hermes is installed and detect its layout
@@ -56,7 +93,7 @@ run() {
 if [ -d "$HERMES_HOME/hermes-agent" ]; then
   HERMES_LAYOUT="host"
   PLUGIN_DIR="$HERMES_HOME/hermes-agent/plugins/memory/ferrosa"
-elif command -v hermes >/dev/null 2>&1; then
+elif command -v hermes > /dev/null 2>&1; then
   HERMES_LAYOUT="container"
   PLUGIN_DIR="$HERMES_HOME/plugins/ferrosa"
 else
@@ -91,7 +128,13 @@ if ! $SKIP_PLUGIN; then
 
   # Save MCP URL to plugin config
   run mkdir -p "$HERMES_HOME/plugins/ferrosa"
-  echo "{\"url\": \"$MCP_URL\"}" > "$HERMES_HOME/plugins/ferrosa/config.json"
+  if $DRY_RUN; then
+    echo "[DRY-RUN] write $HERMES_HOME/plugins/ferrosa/config.json"
+  else
+    # Only the owner may read it: the URL holds a password.
+    rm -f "$HERMES_HOME/plugins/ferrosa/config.json"
+    (umask 077 && printf '{"url": "%s"}\n' "$MCP_URL" > "$HERMES_HOME/plugins/ferrosa/config.json")
+  fi
   echo "[OK] Plugin installed (provider: ferrosa)"
 fi
 
@@ -113,12 +156,12 @@ fi
 # ------------------------------------------------------------------
 echo ""
 echo "=== Verifying ferrosa-memory MCP connectivity ==="
-if curl -sf -o /dev/null "$(echo "$MCP_URL" | sed 's|/mcp$|/health|')" 2>/dev/null; then
+if curl -sf -o /dev/null "$(echo "$MCP_URL" | sed 's|/mcp$|/health|')" 2> /dev/null; then
   echo "[OK] ferrosa-memory is reachable"
 else
-  echo "[WARN] ferrosa-memory health check failed at $MCP_URL"
+  echo "[WARN] ferrosa-memory health check failed at $SHOWN_URL"
   echo "       Make sure the MCP server is running."
-  echo "       Start it with: ferrosa-memory --http-port 18765"
+  echo "       Start it with: ferrosa-memory-mcp --config <your HTTP configuration>"
 fi
 
 # ------------------------------------------------------------------

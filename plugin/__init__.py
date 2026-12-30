@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 from agent.memory_provider import MemoryProvider
+from hermes_constants import get_hermes_home
 
 # The skills-provider API is only present on newer Hermes builds. Import it
 # optionally so the core memory provider still loads on older versions (e.g.
@@ -131,8 +132,8 @@ def _load_saved_config(hermes_home: str) -> Dict[str, Any]:
     if cfg_path.exists():
         try:
             return json.loads(cfg_path.read_text())
-        except Exception:
-            pass
+        except (OSError, ValueError) as e:
+            logger.warning("ferrosa-memory: cannot read %s: %s", cfg_path, e)
     return {}
 
 
@@ -317,8 +318,13 @@ class FerrosaMemoryProvider(MemoryProvider):
         return "ferrosa"
 
     def is_available(self) -> bool:
-        """Return True if we can reach the ferrosa-memory MCP endpoint."""
-        url = _resolve_url(self._saved_config)
+        """Return True if we can reach the ferrosa-memory MCP endpoint.
+
+        Hermes asks this before initialize(), and drops the provider if the
+        answer is no, so the saved address must be read here.
+        """
+        saved = self._saved_config or _load_saved_config(str(get_hermes_home()))
+        url = _resolve_url(saved)
         if not url:
             return False
         try:
